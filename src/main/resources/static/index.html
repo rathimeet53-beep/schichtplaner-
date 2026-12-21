@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Schichtplaner</title>
+    <style>
+        :root {
+            --bg: #f6f7f9;
+            --card: #ffffff;
+            --text: #1f2937;
+            --muted: #6b7280;
+            --border: #e5e7eb;
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --danger: #dc2626;
+            --error-bg: #fef2f2;
+            --error-text: #991b1b;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 24px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+        .container { max-width: 1100px; margin: 0 auto; display: grid; gap: 20px; }
+        h1 { margin: 0; font-size: 1.6rem; }
+        h2 { margin: 0 0 12px; font-size: 1.15rem; }
+        .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 0.95rem; }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+        }
+        .form-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+        .field { display: flex; flex-direction: column; gap: 4px; }
+        label { font-size: 0.85rem; color: var(--muted); }
+        input, select, button {
+            font: inherit;
+            padding: 8px 10px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+        }
+        button {
+            background: var(--primary);
+            color: #fff;
+            border: none;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        button:hover { background: var(--primary-hover); }
+        button.secondary { background: #e5e7eb; color: var(--text); }
+        button.secondary:hover { background: #d1d5db; }
+        button.danger { background: var(--danger); }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        th, td { border: 1px solid var(--border); padding: 8px; text-align: left; }
+        th { background: #f9fafb; font-weight: 600; }
+        .emp-card {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .emp-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .avail-table td, .avail-table th { text-align: center; padding: 5px; font-size: 0.8rem; }
+        .error-box {
+            background: var(--error-bg);
+            color: var(--error-text);
+            border: 1px solid #fecaca;
+            padding: 10px 12px;
+            border-radius: 6px;
+            margin-top: 10px;
+            display: none;
+        }
+        .status { font-size: 0.85rem; color: #059669; margin-left: 8px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>Schichtplaner</h1>
+        <p class="subtitle">Weekly shift scheduling with 11-hour rest rules, max weekly hours, and payroll calculation.</p>
+    </header>
+
+    <!-- 1. Add Employee -->
+    <section class="card">
+        <h2>1. Add Employee</h2>
+        <form id="employeeForm" class="form-row">
+            <div class="field">
+                <label for="empName">Name</label>
+                <input id="empName" required placeholder="e.g. Anna" />
+            </div>
+            <div class="field">
+                <label for="empType">Type</label>
+                <select id="empType">
+                    <option value="FULL_TIME">Full-Time</option>
+                    <option value="PART_TIME">Part-Time</option>
+                </select>
+            </div>
+            <div class="field">
+                <label for="empMaxHours">Max Hours / Week</label>
+                <input id="empMaxHours" type="number" min="8" max="60" value="40" required />
+            </div>
+            <div class="field" id="salaryField">
+                <label for="empSalary">Monthly Salary (€)</label>
+                <input id="empSalary" type="number" step="0.01" min="0" value="3200" />
+            </div>
+            <div class="field" id="rateField" style="display:none;">
+                <label for="empRate">Hourly Rate (€)</label>
+                <input id="empRate" type="number" step="0.01" min="0" value="15" />
+            </div>
+            <button type="submit">Add Employee</button>
+        </form>
+    </section>
+
+    <!-- 2. Employees & Availability -->
+    <section class="card">
+        <h2>2. Employees &amp; Availability</h2>
+        <div id="employeesList">Loading...</div>
+    </section>
+
+    <!-- 3. Generate & View Plan -->
+    <section class="card">
+        <h2>3. Weekly Plan</h2>
+        <div class="form-row" style="margin-bottom: 12px;">
+            <div class="field">
+                <label for="weekStart">Week Start (Monday)</label>
+                <input id="weekStart" type="date" value="2026-12-21" />
+            </div>
+            <button id="generateBtn" type="button">Generate Plan</button>
+            <button id="loadBtn" type="button" class="secondary">Load Saved Plan</button>
+        </div>
+        <div id="planError" class="error-box"></div>
+        <div id="planGrid" style="overflow-x:auto;"></div>
+    </section>
+
+    <!-- 4. Hours & Pay Summary -->
+    <section class="card">
+        <h2>4. Hours &amp; Pay Summary</h2>
+        <div id="payrollSummary">No plan loaded yet.</div>
+    </section>
+</div>
+
+<script>
+    const DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+    const DAY_LABELS = { MONDAY: "Mon", TUESDAY: "Tue", WEDNESDAY: "Wed", THURSDAY: "Thu", FRIDAY: "Fri", SATURDAY: "Sat", SUNDAY: "Sun" };
+    const SHIFTS = ["EARLY", "LATE", "NIGHT"];
+    const SHIFT_LABELS = { EARLY: "Early (06–14)", LATE: "Late (14–22)", NIGHT: "Night (22–06)" };
+
+    const empTypeSelect = document.getElementById("empType");
+    const salaryField = document.getElementById("salaryField");
+    const rateField = document.getElementById("rateField");
+
+    empTypeSelect.addEventListener("change", () => {
+        const isFull = empTypeSelect.value === "FULL_TIME";
+        salaryField.style.display = isFull ? "flex" : "none";
+        rateField.style.display = isFull ? "none" : "flex";
+    });
+
+    document.getElementById("employeeForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const type = empTypeSelect.value;
+        const body = {
+            name: document.getElementById("empName").value.trim(),
+            type,
+            maxWeeklyHours: parseInt(document.getElementById("empMaxHours").value, 10),
+            monthlySalary: type === "FULL_TIME" ? parseFloat(document.getElementById("empSalary").value) : null,
+            hourlyRate: type === "PART_TIME" ? parseFloat(document.getElementById("empRate").value) : null
+        };
+        const res = await fetch("/api/employees", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        if (res.ok) {
+            document.getElementById("empName").value = "";
+            await loadEmployees();
+        } else {
+            alert("Failed to add employee.");
+        }
+    });
+
+    async function loadEmployees() {
+        const res = await fetch("/api/employees");
+        const employees = await res.json();
+        const container = document.getElementById("employeesList");
+
+        if (employees.length === 0) {
+            container.innerHTML = "<p style='color:#6b7280;'>No employees yet. Add one above.</p>";
+            return;
+        }
+
+        container.innerHTML = employees.map(emp => {
+            const payInfo = emp.type === "FULL_TIME"
+                ? `${emp.monthlySalary?.toFixed(2) ?? 0} €/month`
+                : `${emp.hourlyRate?.toFixed(2) ?? 0} €/hour`;
+            const availSet = new Set((emp.availability || []).map(a => `${a.dayOfWeek}_${a.shiftType}`));
+
+            const rows = SHIFTS.map(shift => `
+          <tr>
+            <th>${SHIFT_LABELS[shift]}</th>
+            ${DAYS.map(day => {
+                const checked = availSet.has(`${day}_${shift}`) ? "checked" : "";
+                return `<td><input type="checkbox" data-emp="${emp.id}" data-day="${day}" data-shift="${shift}" ${checked} /></td>`;
+            }).join("")}
+          </tr>
+        `).join("");
+
+            return `
+          <div class="emp-card">
+            <div class="emp-header">
+              <div>
+                <strong>${emp.name}</strong>
+                <span style="color:#6b7280; font-size:0.85rem;">
+                  · ${emp.type === "FULL_TIME" ? "Full-Time" : "Part-Time"} · max ${emp.maxWeeklyHours}h/week · ${payInfo}
+                </span>
+              </div>
+              <div>
+                <button type="button" class="secondary" onclick="selectAll(${emp.id}, true)">All</button>
+                <button type="button" class="secondary" onclick="selectAll(${emp.id}, false)">None</button>
+                <button type="button" onclick="saveAvailability(${emp.id})">Save Availability</button>
+                <button type="button" class="danger" onclick="deleteEmployee(${emp.id})">Delete</button>
+                <span id="status-${emp.id}" class="status"></span>
+              </div>
+            </div>
+            <table class="avail-table">
+              <thead>
+                <tr><th>Shift</th>${DAYS.map(d => `<th>${DAY_LABELS[d]}</th>`).join("")}</tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        `;
+        }).join("");
+    }
+
+    function selectAll(empId, checked) {
+        document.querySelectorAll(`input[type="checkbox"][data-emp="${empId}"]`).forEach(cb => cb.checked = checked);
+    }
+
+    async function saveAvailability(empId) {
+        const slots = [];
+        document.querySelectorAll(`input[type="checkbox"][data-emp="${empId}"]:checked`).forEach(cb => {
+            slots.push({ dayOfWeek: cb.dataset.day, shiftType: cb.dataset.shift });
+        });
+        const res = await fetch(`/api/employees/${empId}/availability`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(slots)
+        });
+        const status = document.getElementById(`status-${empId}`);
+        if (res.ok) {
+            status.textContent = "Saved!";
+            setTimeout(() => status.textContent = "", 2000);
+        } else {
+            alert("Failed to save availability.");
+        }
+    }
+
+    async function deleteEmployee(empId) {
+        const res = await fetch(`/api/employees/${empId}`, { method: "DELETE" });
+        if (res.ok) await loadEmployees();
+    }
+
+    function renderPlan(plan) {
+        const grid = document.getElementById("planGrid");
+        const summary = document.getElementById("payrollSummary");
+
+        if (!plan.assignments || plan.assignments.length === 0) {
+            grid.innerHTML = "<p style='color:#6b7280;'>No shifts assigned for this week yet.</p>";
+        } else {
+            const lookup = {};
+            plan.assignments.forEach(a => { lookup[`${a.dayOfWeek}_${a.shiftType}`] = a.employeeName; });
+
+            grid.innerHTML = `
+          <table>
+            <thead>
+              <tr><th>Shift</th>${DAYS.map(d => `<th>${DAY_LABELS[d]}</th>`).join("")}</tr>
+            </thead>
+            <tbody>
+              ${SHIFTS.map(shift => `
+                <tr>
+                  <th>${SHIFT_LABELS[shift]}</th>
+                  ${DAYS.map(day => `<td>${lookup[`${day}_${shift}`] || "—"}</td>`).join("")}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+        }
+
+        if (!plan.summary || plan.summary.length === 0) {
+            summary.innerHTML = "<p style='color:#6b7280;'>No employee data.</p>";
+        } else {
+            summary.innerHTML = `
+          <table>
+            <thead>
+              <tr><th>Employee</th><th>Type</th><th>Hours</th><th>Pay (€)</th></tr>
+            </thead>
+            <tbody>
+              ${plan.summary.map(s => `
+                <tr>
+                  <td>${s.name}</td>
+                  <td>${s.type}</td>
+                  <td>${s.hours} h</td>
+                  <td>${s.pay.toFixed(2)} €</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+        }
+    }
+
+    async function loadPlan(isGenerate) {
+        const weekStart = document.getElementById("weekStart").value;
+        const errBox = document.getElementById("planError");
+        errBox.style.display = "none";
+
+        const url = isGenerate ? `/api/plans/${weekStart}/generate` : `/api/plans/${weekStart}`;
+        const res = await fetch(url, { method: isGenerate ? "POST" : "GET" });
+        const data = await res.json();
+
+        if (!res.ok) {
+            errBox.textContent = data.error || "Could not generate a plan.";
+            errBox.style.display = "block";
+            return;
+        }
+        renderPlan(data);
+    }
+
+    document.getElementById("generateBtn").addEventListener("click", () => loadPlan(true));
+    document.getElementById("loadBtn").addEventListener("click", () => loadPlan(false));
+
+    loadEmployees();
+    loadPlan(false);
+</script>
+</body>
+</html>
