@@ -9,4 +9,5 @@ import java.util.List;
 public interface ShiftAssignmentRepository extends JpaRepository<ShiftAssignment, Long> {
     List<ShiftAssignment> findByWeekStart(LocalDate weekStart);
     void deleteByWeekStart(LocalDate weekStart);
+    void deleteByEmployeeId(Long employeeId);
 }

@@ -19,10 +19,11 @@ public class PlanController {
 
     @PostMapping("/{weekStart}/generate")
     public ResponseEntity<?> generatePlan(@PathVariable LocalDate weekStart) {
-        return planService.generatePlan(weekStart)
-                .<ResponseEntity<?>>map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.unprocessableEntity()
-                        .body(Map.of("error", "No valid plan possible with the current employees and availability.")));
+        PlanService.PlanResult result = planService.generatePlan(weekStart);
+        if (result.error() != null) {
+            return ResponseEntity.unprocessableEntity().body(Map.of("error", result.error()));
+        }
+        return ResponseEntity.ok(result.plan());
     }
 
     @GetMapping("/{weekStart}")

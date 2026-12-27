@@ -19,6 +19,7 @@ public class PlanService {
 
     public record AssignmentView(String dayOfWeek, String shiftType, Long employeeId, String employeeName) {}
     public record PlanResponse(LocalDate weekStart, List<AssignmentView> assignments, List<PayrollService.EmployeeSummary> summary) {}
+    public record PlanResult(PlanResponse plan, String error) {}
 
     private record Slot(int day, DayOfWeek dayOfWeek, ShiftType type) {
         int start() { return day * 24 + startHour(type); }
@@ -48,8 +49,12 @@ public class PlanService {
     }
 
     @Transactional
-    public Optional<PlanResponse> generatePlan(LocalDate weekStart) {
+    public PlanResult generatePlan(LocalDate weekStart) {
         List<Employee> employees = employeeRepo.findAll();
+        if (employees.isEmpty()) {
+            return new PlanResult(null, "No employees found. Add at least 5 full-time employees (or equivalent) first.");
+        }
+
         Map<Long, Set<String>> availableByEmp = new HashMap<>();
         for (Availability a : availabilityRepo.findAll()) {
             availableByEmp
@@ -65,10 +70,20 @@ public class PlanService {
             }
         }
 
-        // Quick capacity check
+        // 1. Capacity check with exact numbers
         int capacity = employees.stream().mapToInt(e -> e.getMaxWeeklyHours() / 8).sum();
         if (capacity < slots.size()) {
-            return Optional.empty();
+            return new PlanResult(null,
+                    "Not enough capacity: 21 shifts are required, but your team can cover at most " + capacity + " shifts per week.");
+        }
+
+        // 2. Check if any single shift has zero available employees
+        for (Slot s : slots) {
+            boolean anyoneAvailable = employees.stream().anyMatch(e -> isAvailable(availableByEmp, e, s));
+            if (!anyoneAvailable) {
+                return new PlanResult(null,
+                        "No employee is marked available for " + s.dayOfWeek() + " " + s.type() + " shift.");
+            }
         }
 
         // Sort hardest shifts first
@@ -81,7 +96,8 @@ public class PlanService {
         int[] steps = {0};
 
         if (!fill(0, slots, employees, availableByEmp, plan, hours, steps)) {
-            return Optional.empty();
+            return new PlanResult(null,
+                    "Could not find a valid schedule that satisfies the 11-hour rest rule and max weekly hours. Try adding availability or another employee.");
         }
 
         assignmentRepo.deleteByWeekStart(weekStart);
@@ -91,7 +107,7 @@ public class PlanService {
             saved.add(assignmentRepo.save(new ShiftAssignment(weekStart, s.dayOfWeek(), s.type(), entry.getValue())));
         }
 
-        return Optional.of(toResponse(weekStart, saved, employees));
+        return new PlanResult(toResponse(weekStart, saved, employees), null);
     }
 
     public PlanResponse getPlan(LocalDate weekStart) {

@@ -7,6 +7,7 @@ import de.mayano.schichtplaner.model.FullTimeEmployee;
 import de.mayano.schichtplaner.model.PartTimeEmployee;
 import de.mayano.schichtplaner.repository.AvailabilityRepository;
 import de.mayano.schichtplaner.repository.EmployeeRepository;
+import de.mayano.schichtplaner.repository.ShiftAssignmentRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,7 +18,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/employees")
- public class EmployeeController {
+public class EmployeeController {
 
     public record CreateEmployeeRequest(String name, String type, int maxWeeklyHours, Double monthlySalary, Double hourlyRate) {}
     public record AvailabilitySlot(String dayOfWeek, String shiftType) {}
@@ -25,10 +26,14 @@ import java.util.List;
 
     private final EmployeeRepository employeeRepo;
     private final AvailabilityRepository availabilityRepo;
+    private final ShiftAssignmentRepository assignmentRepo;
 
-    public EmployeeController(EmployeeRepository employeeRepo, AvailabilityRepository availabilityRepo) {
+    public EmployeeController(EmployeeRepository employeeRepo,
+                              AvailabilityRepository availabilityRepo,
+                              ShiftAssignmentRepository assignmentRepo) {
         this.employeeRepo = employeeRepo;
         this.availabilityRepo = availabilityRepo;
+        this.assignmentRepo = assignmentRepo;
     }
 
     @GetMapping
@@ -56,6 +61,7 @@ import java.util.List;
         if (!employeeRepo.existsById(id)) {
             return ResponseEntity.notFound().build();
         }
+        assignmentRepo.deleteByEmployeeId(id);
         availabilityRepo.deleteByEmployeeId(id);
         employeeRepo.deleteById(id);
         return ResponseEntity.noContent().build();
